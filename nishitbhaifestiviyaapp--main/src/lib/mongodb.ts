@@ -39,6 +39,7 @@ export async function connectToDatabase(): Promise<Mongoose> {
     cached.promise = mongooseModule
       .connect(mongoUri, {
         bufferCommands: false,
+        serverSelectionTimeoutMS: 10000,
       })
       .catch((error: unknown) => {
         cached.promise = null;
