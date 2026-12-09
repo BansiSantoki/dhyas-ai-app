@@ -4,13 +4,13 @@ import { loadServerPackage } from "@/lib/server-require";
 
 const mongooseModule = loadServerPackage<Mongoose>("mongoose");
 
-function ensureWorkingDnsForSrv(mongoUri: string): void {
+function ensureWorkingDnsForSrv(mongoUri: string, force = false): void {
   if (!mongoUri.startsWith("mongodb+srv://")) return;
   const servers = dns.getServers();
   const onlyLoopback =
     servers.length === 0 ||
     servers.every((server) => server === "127.0.0.1" || server === "::1");
-  if (onlyLoopback) {
+  if (force || onlyLoopback) {
     dns.setServers(["8.8.8.8", "1.1.1.1"]);
   }
 }
@@ -36,8 +36,11 @@ globalForMongoose.__mongooseCache = cached;
  * Reuses the connection across Next.js hot reloads and serverless invocations.
  */
 export async function connectToDatabase(): Promise<Mongoose> {
-  if (cached.conn) {
+  if (cached.conn && cached.conn.connection.readyState === 1) {
     return cached.conn;
+  }
+  if (cached.conn && cached.conn.connection.readyState !== 1) {
+    cached.conn = null;
   }
 
   const mongoUri = process.env.MONGODB_URI;
@@ -49,10 +52,22 @@ export async function connectToDatabase(): Promise<Mongoose> {
 
   if (!cached.promise) {
     ensureWorkingDnsForSrv(mongoUri);
+    const options = {
+      bufferCommands: false,
+      serverSelectionTimeoutMS: 10000,
+    };
     cached.promise = mongooseModule
-      .connect(mongoUri, {
-        bufferCommands: false,
-        serverSelectionTimeoutMS: 10000,
+      .connect(mongoUri, options)
+      .catch(async (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        if (
+          mongoUri.startsWith("mongodb+srv://") &&
+          /querySrv|ECONNREFUSED|ETIMEOUT|ENOTFOUND/i.test(message)
+        ) {
+          ensureWorkingDnsForSrv(mongoUri, true);
+          return mongooseModule.connect(mongoUri, options);
+        }
+        throw error;
       })
       .catch((error: unknown) => {
         cached.promise = null;

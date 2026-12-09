@@ -161,71 +161,85 @@ class ApiService {
     required ApiResult<T> Function(Map<String, dynamic> json, int statusCode)
     parse,
   }) async {
-    try {
-      final response = await _client
-          .get(
-            _uri(segments, queryParameters: queryParameters),
-            headers: const {'Accept': 'application/json'},
-          )
-          .timeout(ApiConfig.timeout);
-      final trimmedBody = response.body.trim();
-      final decoded = _decodeJson(trimmedBody);
+    final candidates = ApiConfig.candidateBaseUrls;
+    final perAttemptTimeout = candidates.length > 1
+        ? ApiConfig.fallbackProbeTimeout
+        : ApiConfig.timeout;
+    Object? lastNetworkError;
 
-      if (response.statusCode < 200 || response.statusCode >= 300) {
+    for (final candidateBaseUrl in candidates) {
+      try {
+        final response = await _client
+            .get(
+              _uri(
+                segments,
+                queryParameters: queryParameters,
+                baseUrlOverride: candidateBaseUrl,
+              ),
+              headers: const {'Accept': 'application/json'},
+            )
+            .timeout(perAttemptTimeout);
+        ApiConfig.rememberResolvedBaseUrl(candidateBaseUrl);
+
+        final trimmedBody = response.body.trim();
+        final decoded = _decodeJson(trimmedBody);
+
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          return ApiResult(
+            success: false,
+            statusCode: response.statusCode,
+            isEmptyBody: trimmedBody.isEmpty,
+            message: _errorMessage(
+              decoded,
+              fallback: response.statusCode == 404 && notFoundMessage != null
+                  ? notFoundMessage
+                  : '$serviceName returned HTTP ${response.statusCode}.',
+            ),
+          );
+        }
+
+        if (trimmedBody.isEmpty) {
+          return ApiResult(
+            success: false,
+            statusCode: response.statusCode,
+            isEmptyBody: true,
+            message:
+                '$serviceName returned an empty response (HTTP ${response.statusCode}).',
+          );
+        }
+
+        final json = _mapFromJson(decoded);
+        if (json == null) {
+          return ApiResult(
+            success: false,
+            statusCode: response.statusCode,
+            message: '$serviceName returned an invalid response.',
+          );
+        }
+
+        return parse(json, response.statusCode);
+      } on TimeoutException catch (error) {
+        lastNetworkError = error;
+      } on http.ClientException catch (error) {
+        lastNetworkError = error;
+      } on SocketException catch (error) {
+        lastNetworkError = error;
+      } on FormatException catch (error) {
         return ApiResult(
           success: false,
-          statusCode: response.statusCode,
-          isEmptyBody: trimmedBody.isEmpty,
-          message: _errorMessage(
-            decoded,
-            fallback: response.statusCode == 404 && notFoundMessage != null
-                ? notFoundMessage
-                : '$serviceName returned HTTP ${response.statusCode}.',
-          ),
+          message: '$serviceName returned invalid JSON: ${error.message}',
         );
       }
-
-      if (trimmedBody.isEmpty) {
-        return ApiResult(
-          success: false,
-          statusCode: response.statusCode,
-          isEmptyBody: true,
-          message:
-              '$serviceName returned an empty response (HTTP ${response.statusCode}).',
-        );
-      }
-
-      final json = _mapFromJson(decoded);
-      if (json == null) {
-        return ApiResult(
-          success: false,
-          statusCode: response.statusCode,
-          message: '$serviceName returned an invalid response.',
-        );
-      }
-
-      return parse(json, response.statusCode);
-    } on TimeoutException {
-      return ApiResult(
-        success: false,
-        message: _timeoutMessage(serviceName),
-      );
-    } on http.ClientException catch (error) {
-      return ApiResult(
-        success: false,
-        message: _networkErrorMessage(serviceName, error.message),
-      );
-    } on FormatException catch (error) {
-      return ApiResult(
-        success: false,
-        message: '$serviceName returned invalid JSON: ${error.message}',
-      );
-    } on SocketException catch (error) {
-      return ApiResult(
-        success: false,
-        message: _networkErrorMessage(serviceName, error.message),
-      );
     }
+
+    return ApiResult(
+      success: false,
+      message: _networkFailureResultMessage(
+        serviceName,
+        lastNetworkError,
+        candidates,
+      ),
+    );
   }
 
   Future<ApiResult<File>> downloadAsset({
@@ -369,8 +383,12 @@ class ApiService {
     }
   }
 
-  Uri _uri(List<String> segments, {Map<String, String>? queryParameters}) {
-    final base = Uri.parse(ApiConfig.baseUrl);
+  Uri _uri(
+    List<String> segments, {
+    Map<String, String>? queryParameters,
+    String? baseUrlOverride,
+  }) {
+    final base = Uri.parse(baseUrlOverride ?? ApiConfig.baseUrl);
     return base.replace(
       pathSegments: [
         ...base.pathSegments.where((segment) => segment.isNotEmpty),
@@ -392,20 +410,52 @@ class ApiService {
     return null;
   }
 
-  String _networkErrorMessage(String serviceName, String detail) {
+  String _networkFailureResultMessage(
+    String serviceName,
+    Object? error,
+    List<String> attemptedUrls,
+  ) {
+    if (error is TimeoutException) {
+      return _timeoutMessage(serviceName, attemptedUrls: attemptedUrls);
+    }
+    final detail = switch (error) {
+      http.ClientException e => e.message,
+      SocketException e => e.message,
+      _ => error?.toString() ?? 'Unknown network error',
+    };
+    return _networkErrorMessage(
+      serviceName,
+      detail,
+      attemptedUrls: attemptedUrls,
+    );
+  }
+
+  String _networkErrorMessage(
+    String serviceName,
+    String detail, {
+    List<String>? attemptedUrls,
+  }) {
     final normalized = detail.toLowerCase();
     if (normalized.contains('timed out') || normalized.contains('timeout')) {
-      return _timeoutMessage(serviceName);
+      return _timeoutMessage(serviceName, attemptedUrls: attemptedUrls);
     }
     return 'Unable to reach $serviceName at ${ApiConfig.baseUrl}: $detail';
   }
 
-  String _timeoutMessage(String serviceName) {
+  String _timeoutMessage(
+    String serviceName, {
+    List<String>? attemptedUrls,
+  }) {
     final baseUrl = ApiConfig.baseUrl;
     if (ApiConfig.usesAndroidEmulatorLoopback) {
       return '$serviceName timed out reaching $baseUrl. '
           '10.0.2.2 only works on an Android emulator; on a physical phone, '
           'pass --dart-define=API_BASE_URL=<backend-url>.';
+    }
+    if (attemptedUrls != null && attemptedUrls.length > 1) {
+      return '$serviceName timed out reaching ${attemptedUrls.join(', ')}. '
+          'Connect the phone to the same Wi-Fi network as the backend or run '
+          'adb reverse tcp:3000 tcp:3000 over USB.';
     }
     return '$serviceName timed out reaching $baseUrl. '
         'Check that the backend is running and reachable on the same network, '

@@ -189,10 +189,57 @@ void main() {
   });
 
   test(
+    'Android tries USB loopback then LAN IP and remembers working URL',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      ApiConfig.resetResolvedBaseUrl();
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        ApiConfig.resetResolvedBaseUrl();
+      });
+
+      final requestedHosts = <String>[];
+      final service = ApiService(
+        client: MockClient((request) async {
+          requestedHosts.add(request.url.host);
+          if (request.url.host == '127.0.0.1') {
+            throw const SocketException('Connection refused');
+          }
+          return http.Response(
+            jsonEncode({
+              'customer': {
+                'id': 'client-999',
+                'companyName': 'Dhyas AI Test Business',
+                'whatsappNo': '+91 99999 99999',
+              },
+              'assets': [],
+              'stories': [],
+            }),
+            200,
+            headers: const {'content-type': 'application/json'},
+          );
+        }),
+      );
+
+      final result = await service.fetchCustomerDashboard(
+        identifier: '9999999999',
+      );
+
+      expect(result.success, isTrue);
+      expect(requestedHosts, ['127.0.0.1', '192.168.1.11']);
+      expect(ApiConfig.baseUrl, ApiConfig.defaultAndroidBaseUrl);
+    },
+  );
+
+  test(
     'Android defaults to LAN IP and reports SocketException timeout clearly',
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      ApiConfig.resetResolvedBaseUrl();
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        ApiConfig.resetResolvedBaseUrl();
+      });
 
       expect(ApiConfig.baseUrl, ApiConfig.defaultAndroidBaseUrl);
       expect(ApiConfig.usesAndroidEmulatorLoopback, isFalse);
@@ -208,8 +255,9 @@ void main() {
       );
 
       expect(result.success, isFalse);
+      expect(result.message, contains(ApiConfig.defaultAndroidUsbBaseUrl));
       expect(result.message, contains(ApiConfig.defaultAndroidBaseUrl));
-      expect(result.message, contains('timed out reaching'));
+      expect(result.message, contains('adb reverse tcp:3000 tcp:3000'));
     },
   );
 

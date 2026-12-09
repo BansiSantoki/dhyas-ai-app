@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dhyas_ai/config/api_config.dart';
 import 'package:dhyas_ai/main.dart';
 import 'package:dhyas_ai/services/api_service.dart';
 import 'package:dhyas_ai/services/firebase_service.dart';
@@ -296,15 +297,20 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      ApiConfig.resetResolvedBaseUrl();
+      addTearDown(() {
+        ApiConfig.resetResolvedBaseUrl();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
+      var failCustomerRequest = true;
       var customerAttempts = 0;
       final apiService = ApiService(
         client: MockClient((request) async {
           if (request.url.path == '/api/mobile/customer') {
             customerAttempts++;
-            if (customerAttempts == 1) {
+            if (failCustomerRequest) {
               throw const SocketException('Connection timed out');
             }
             return http.Response(
@@ -348,11 +354,12 @@ void main() {
       expect(phoneAuthService.verifyOtpCount, 1);
       expect(find.textContaining('timed out reaching'), findsOneWidget);
 
+      failCustomerRequest = false;
       await tester.tap(find.text('Verify OTP').last);
       await tester.pumpAndSettle();
 
       expect(phoneAuthService.verifyOtpCount, 1);
-      expect(customerAttempts, 2);
+      expect(customerAttempts, greaterThan(1));
       expect(find.text('Aarav Jewelcraft Pvt Ltd'), findsAtLeastNWidgets(1));
     },
   );
