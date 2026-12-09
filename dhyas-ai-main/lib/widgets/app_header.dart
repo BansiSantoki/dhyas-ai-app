@@ -1,13 +1,37 @@
 import 'package:flutter/material.dart';
+
 import '../config/app_colors.dart';
 
 class AppTopHeader extends StatelessWidget {
   final Widget? trailing;
+  final bool centeredLogo;
 
-  const AppTopHeader({super.key, this.trailing});
+  const AppTopHeader({super.key, this.trailing, this.centeredLogo = false});
 
   @override
   Widget build(BuildContext context) {
+    if (centeredLogo) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+        child: SizedBox(
+          height: 58,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Image.asset(
+                'assets/images/mainlogo.png',
+                width: 150,
+                height: 54,
+                fit: BoxFit.contain,
+              ),
+              if (trailing != null)
+                Align(alignment: Alignment.centerRight, child: trailing),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Row(
@@ -56,7 +80,9 @@ class AppSubHeader extends StatelessWidget {
           : const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.subHeaderBg,
-        borderRadius: roundedCard ? BorderRadius.circular(15) : BorderRadius.zero,
+        borderRadius: roundedCard
+            ? BorderRadius.circular(15)
+            : BorderRadius.zero,
       ),
       child: Row(
         children: [
@@ -68,8 +94,9 @@ class AppSubHeader extends StatelessWidget {
                   subtitle,
                   style: TextStyle(
                     fontSize: uppercaseSubtitle ? 10 : 11,
-                    fontWeight:
-                        uppercaseSubtitle ? FontWeight.w500 : FontWeight.w400,
+                    fontWeight: uppercaseSubtitle
+                        ? FontWeight.w500
+                        : FontWeight.w400,
                     color: AppColors.textLight,
                     letterSpacing: uppercaseSubtitle ? 1.2 : 0,
                   ),

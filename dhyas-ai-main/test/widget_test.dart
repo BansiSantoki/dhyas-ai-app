@@ -145,27 +145,38 @@ void main() {
 
       expect(phoneAuthService.sendOtpCount, 1);
       expect(phoneAuthService.verifyOtpCount, 1);
-      expect(find.text('Aarav Jewelcraft Pvt Ltd'), findsAtLeastNWidgets(1));
+      expect(find.text('Aarav Patel'), findsAtLeastNWidgets(1));
       expect(assetRequestCount, 1);
+      await tester.tap(find.byTooltip('Notifications'));
+      await tester.pumpAndSettle();
       expect(
         find.text('Your 1 assets for 2026-12-08 are ready to download.'),
         findsOneWidget,
       );
-      await tester.drag(find.byType(ListView).first, const Offset(0, -1500));
+      Navigator.of(tester.element(find.text('Notifications'))).pop();
       await tester.pumpAndSettle();
+      expect(find.text('Daily Stories'), findsNothing);
       expect(
         find.text('Which festival template do you want next?'),
-        findsOneWidget,
+        findsNothing,
       );
 
       await tester.tap(
         find.image(const AssetImage('assets/images/tap1open.png')),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Business Profile'), findsOneWidget);
+      expect(find.text('Business Name'), findsOneWidget);
+      expect(find.text('Aarav Jewelcraft Pvt Ltd'), findsOneWidget);
+      expect(find.text('Merchant Category Code (MCC)'), findsOneWidget);
+      await tester.tap(find.text('Aarav Patel'));
+      await tester.pumpAndSettle();
       expect(find.text('+91 98250 11420'), findsOneWidget);
       expect(find.text('Aarav Patel'), findsOneWidget);
       expect(find.text('2026-12-01'), findsOneWidget);
       expect(find.text('2027-11-30'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Aarav Patel'))).pop();
+      await tester.pumpAndSettle();
 
       await tester.tap(
         find.image(const AssetImage('assets/images/tap3open.png')),
@@ -173,6 +184,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Aarav Jewelcraft Pvt Ltd'), findsOneWidget);
       expect(find.text('black'), findsOneWidget);
+      expect(find.text('Whatsapp no.:'), findsOneWidget);
+      expect(find.text('+91 98250 11420'), findsOneWidget);
+      expect(find.text('01/12/2026'), findsOneWidget);
+      expect(find.text('30/11/2027'), findsOneWidget);
+      expect(find.text('Contact'), findsOneWidget);
     },
   );
 
@@ -237,7 +253,7 @@ void main() {
 
       expect(phoneAuthService.verifyOtpCount, 1);
       expect(customerIdentifier, '8888427057');
-      expect(find.text('Aarav Jewelcraft Pvt Ltd'), findsAtLeastNWidgets(1));
+      expect(find.text('Aarav Patel'), findsAtLeastNWidgets(1));
       final session = await apiService.loadSession();
       expect(session?.mobileNo, '8888427057');
       expect(session?.customerId, 'client-123');
@@ -321,7 +337,9 @@ void main() {
           }
           if (request.url.path == '/api/clients/client-123/assets') {
             return http.Response(
-              jsonEncode({'assets': [_assetResponse()]}),
+              jsonEncode({
+                'assets': [_assetResponse()],
+              }),
               200,
               headers: const {'content-type': 'application/json'},
             );
@@ -360,7 +378,7 @@ void main() {
 
       expect(phoneAuthService.verifyOtpCount, 1);
       expect(customerAttempts, greaterThan(1));
-      expect(find.text('Aarav Jewelcraft Pvt Ltd'), findsAtLeastNWidgets(1));
+      expect(find.text('Aarav Patel'), findsAtLeastNWidgets(1));
     },
   );
 }

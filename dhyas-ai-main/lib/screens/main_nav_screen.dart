@@ -4,6 +4,7 @@ import '../config/app_colors.dart';
 import '../models/app_models.dart';
 import '../services/api_service.dart';
 import '../services/firebase_service.dart';
+import 'chat_screen.dart';
 import 'details_screen.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
@@ -39,7 +40,7 @@ class _MainNavScreenState extends State<MainNavScreen> {
   String? _mediaTypeFilter;
   String? _dateFilter;
   String _storyOptionFilter = 'All';
-  int _selectedIndex = 1; // 0 = Details, 1 = Home (default), 2 = Profile
+  int _selectedIndex = 1; // 0 = Chat, 1 = Home (default), 2 = Profile
 
   @override
   void initState() {
@@ -212,10 +213,26 @@ class _MainNavScreenState extends State<MainNavScreen> {
         child: IndexedStack(
           index: _selectedIndex,
           children: [
-            DetailsScreen(
+            ChatScreen(
               session: _session,
+              summary: _dashboard?.summary,
               onLogout: _logout,
-              onVerifyNumber: _verifyNumber,
+              onOpenDetails: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      backgroundColor: AppColors.scaffoldBg,
+                      body: SafeArea(
+                        child: DetailsScreen(
+                          session: _session,
+                          onLogout: _logout,
+                          onVerifyNumber: _verifyNumber,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
             HomeScreen(
               session: _session,
@@ -254,7 +271,7 @@ class _MainNavScreenState extends State<MainNavScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             child: Row(
               children: [
-                // DETAILS TAB (Index 0)
+                // CHAT TAB (Index 0)
                 Expanded(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,

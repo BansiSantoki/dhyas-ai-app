@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../config/api_config.dart';
@@ -190,6 +191,20 @@ class _HomeScreenState extends State<HomeScreen> {
       _showSnack('No asset is available to share.');
       return;
     }
+    setState(() {
+      _isBusy = true;
+      _downloadProgress = null;
+    });
+    final download = await widget.apiService.downloadAsset(
+      clientId: widget.session.customerId,
+      asset: asset,
+    );
+    if (!mounted) return;
+    setState(() => _isBusy = false);
+    if (!download.success || download.data == null) {
+      _showSnack(download.message);
+      return;
+    }
     final text = [
       if (widget.session.companyName.isNotEmpty) widget.session.companyName,
       asset.outputFilename,
@@ -198,9 +213,77 @@ class _HomeScreenState extends State<HomeScreen> {
         'Contact: ${widget.session.contact}',
       if (widget.session.website.isNotEmpty) widget.session.website,
     ].where((value) => value.isNotEmpty).join('\n');
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    _showSnack('Asset details copied for sharing.');
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: text, files: [XFile(download.data!.path)]),
+      );
+    } on PlatformException catch (error) {
+      if (mounted) _showSnack(error.message ?? 'Unable to share this slide.');
+    } on MissingPluginException catch (error) {
+      if (mounted) _showSnack('Sharing is unavailable: ${error.message}');
+    }
+  }
+
+  void _showNotifications() {
+    final summary = widget.summary;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'Notifications',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textDark,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (summary == null || summary.notificationText.trim().isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      'You’re all caught up.',
+                      style: TextStyle(color: AppColors.textMedium),
+                    ),
+                  ),
+                )
+              else
+                _DailyUpdateBanner(summary: summary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatDate(String value) {
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) return value.isEmpty ? '-' : value;
+    return '${parsed.day.toString().padLeft(2, '0')}/'
+        '${parsed.month.toString().padLeft(2, '0')}/'
+        '${parsed.year}';
   }
 
   void _showSnack(String message, {SnackBarAction? action}) {
@@ -212,17 +295,36 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final active = _activeAsset;
-    final title = widget.session.companyName.isNotEmpty
-        ? widget.session.companyName
-        : (widget.session.mobileNo.isNotEmpty
-              ? widget.session.mobileNo
-              : (widget.session.isGuest ? 'Guest Mode' : '-'));
+    final title =
+        [
+          widget.session.personName,
+          widget.session.companyName,
+          widget.session.businessName,
+          widget.session.mobileNo,
+        ].firstWhere(
+          (value) => value.trim().isNotEmpty,
+          orElse: () => widget.session.isGuest ? 'Guest Mode' : '-',
+        );
+    final date = active?.batchDate.isNotEmpty == true
+        ? active!.batchDate
+        : (widget.summary?.batchDate ?? '');
+    final imageHeight = (MediaQuery.sizeOf(context).height * 0.47)
+        .clamp(280.0, 480.0)
+        .toDouble();
 
     return Column(
       children: [
-        const AppTopHeader(),
+        AppTopHeader(
+          centeredLogo: true,
+          trailing: _NotificationButton(
+            hasNotification:
+                widget.summary?.hasNewAssets == true ||
+                (widget.summary?.notificationText.isNotEmpty ?? false),
+            onPressed: _showNotifications,
+          ),
+        ),
         AppSubHeader(
-          subtitle: 'Welcome to',
+          subtitle: 'Welcome',
           title: title,
           onLogout: widget.onLogout,
         ),
@@ -232,213 +334,211 @@ class _HomeScreenState extends State<HomeScreen> {
             onRefresh: widget.onRefreshPosts,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 5, 16, 25),
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 22),
               children: [
-                if (widget.summary?.notificationText.isNotEmpty == true)
-                  _DailyUpdateBanner(summary: widget.summary!),
-                Row(
-                  children: [
-                    const SizedBox(width: 10),
-                    const Text('🗓', style: TextStyle(fontSize: 17)),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        active?.batchDate.isNotEmpty == true
-                            ? active!.batchDate
-                            : (widget.summary?.batchDate ?? '-'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: _dateFilter == null
-                          ? 'Filter by date'
-                          : 'Clear date filter',
-                      onPressed: _dateFilter == null
-                          ? _selectDate
-                          : () async {
-                              setState(() => _dateFilter = null);
-                              await widget.onFilterAssets(
-                                _mediaTypeFilter,
-                                null,
-                              );
-                            },
-                      icon: Icon(
-                        _dateFilter == null
-                            ? Icons.calendar_month_outlined
-                            : Icons.event_available,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    Material(
-                      color: widget.assets.isEmpty
-                          ? AppColors.dotInactive
-                          : AppColors.primary,
-                      borderRadius: BorderRadius.circular(20),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: _isBusy ? null : _downloadAllAssets,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _isBusy && _downloadProgress != null
-                                    ? 'Downloading ${(100 * _downloadProgress!).round()}%'
-                                    : 'Download All',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.white,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Image.asset(
-                                'assets/images/downloadall.png',
-                                width: 15,
-                                height: 15,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Material(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: _shareCurrentAsset,
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Image.asset(
-                            'assets/images/share.png',
-                            width: 21,
-                            height: 21,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      ChoiceChip(
-                        label: Text('All (${widget.assets.length})'),
-                        selected: _mediaTypeFilter == null,
-                        onSelected: (_) => _setMediaType(null),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Posts'),
-                        selected: _mediaTypeFilter == 'post',
-                        onSelected: (_) => _setMediaType('post'),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Reels'),
-                        selected: _mediaTypeFilter == 'reel',
-                        onSelected: (_) => _setMediaType('reel'),
-                      ),
-                      if (_dateFilter != null) ...[
-                        const SizedBox(width: 8),
-                        Chip(label: Text(_dateFilter!)),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
                   decoration: BoxDecoration(
                     color: AppColors.white,
                     borderRadius: BorderRadius.circular(20),
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.09),
-                        offset: const Offset(0, 3),
-                        blurRadius: 13,
+                        color: const Color(0xFF32245F).withValues(alpha: 0.08),
+                        offset: const Offset(0, 5),
+                        blurRadius: 18,
                       ),
                     ],
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      height: 420,
-                      child: widget.isLoading
-                          ? Container(
-                              color: AppColors.subHeaderBg,
-                              alignment: Alignment.center,
-                              child: const CircularProgressIndicator(
-                                color: AppColors.primary,
-                              ),
-                            )
-                          : (widget.assets.isEmpty
-                                ? _EmptyPostsView(
-                                    message:
-                                        widget.errorMessage ??
-                                        (widget.session.isGuest
-                                            ? 'Sign in with your customer mobile number to view assigned assets.'
-                                            : 'No assets are available for this filter.'),
-                                    onRetry: widget.onRefreshPosts,
-                                  )
-                                : PageView.builder(
-                                    controller: _pageController,
-                                    itemCount: widget.assets.length,
-                                    onPageChanged: (index) {
-                                      setState(() => _currentAsset = index);
-                                    },
-                                    itemBuilder: (context, index) {
-                                      final asset = widget.assets[index];
-                                      return _AssetPreview(
-                                        key: ValueKey(asset.id),
-                                        asset: asset,
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: _dateFilter == null
+                                  ? _selectDate
+                                  : () async {
+                                      setState(() => _dateFilter = null);
+                                      await widget.onFilterAssets(
+                                        _mediaTypeFilter,
+                                        null,
                                       );
                                     },
-                                  )),
-                    ),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.calendar_today_outlined,
+                                      size: 16,
+                                      color: AppColors.textMedium,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Flexible(
+                                      child: Text(
+                                        _formatDate(_dateFilter ?? date),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: AppColors.textDark,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: 'Filter posts',
+                            icon: const Icon(
+                              Icons.tune_rounded,
+                              size: 20,
+                              color: AppColors.textMedium,
+                            ),
+                            onSelected: (value) {
+                              if (value == 'date') {
+                                _selectDate();
+                              } else if (value == 'clearDate') {
+                                setState(() => _dateFilter = null);
+                                widget.onFilterAssets(_mediaTypeFilter, null);
+                              } else {
+                                _setMediaType(value == 'all' ? null : value);
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                value: 'all',
+                                child: Text('All media'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'post',
+                                child: Text('Posts'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'reel',
+                                child: Text('Reels'),
+                              ),
+                              const PopupMenuDivider(),
+                              const PopupMenuItem(
+                                value: 'date',
+                                child: Text('Filter by date'),
+                              ),
+                              if (_dateFilter != null)
+                                const PopupMenuItem(
+                                  value: 'clearDate',
+                                  child: Text('Clear date filter'),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(width: 4),
+                          _DownloadAllButton(
+                            label: _isBusy && _downloadProgress != null
+                                ? '${(100 * _downloadProgress!).round()}%'
+                                : 'Download All',
+                            enabled: widget.assets.isNotEmpty && !_isBusy,
+                            onPressed: _downloadAllAssets,
+                          ),
+                          const SizedBox(width: 8),
+                          Material(
+                            color: const Color(0xFFF8F7FC),
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: _isBusy ? null : _shareCurrentAsset,
+                              child: const SizedBox(
+                                width: 38,
+                                height: 38,
+                                child: Icon(
+                                  Icons.ios_share_rounded,
+                                  size: 18,
+                                  color: AppColors.primaryDark,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: SizedBox(
+                          height: imageHeight,
+                          child: widget.isLoading
+                              ? const ColoredBox(
+                                  color: AppColors.subHeaderBg,
+                                  child: Center(
+                                    child: CircularProgressIndicator(
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                )
+                              : (widget.assets.isEmpty
+                                    ? _EmptyPostsView(
+                                        message:
+                                            widget.errorMessage ??
+                                            (widget.session.isGuest
+                                                ? 'Sign in with your customer mobile number to view assigned assets.'
+                                                : 'No assets are available for this filter.'),
+                                        onRetry: widget.onRefreshPosts,
+                                      )
+                                    : PageView.builder(
+                                        controller: _pageController,
+                                        itemCount: widget.assets.length,
+                                        onPageChanged: (index) {
+                                          setState(() => _currentAsset = index);
+                                        },
+                                        itemBuilder: (context, index) {
+                                          final asset = widget.assets[index];
+                                          return _AssetPreview(
+                                            key: ValueKey(asset.id),
+                                            asset: asset,
+                                          );
+                                        },
+                                      )),
+                        ),
+                      ),
+                      if (widget.assets.length > 1) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: List.generate(widget.assets.length, (
+                            index,
+                          ) {
+                            final isActive = index == _currentAsset;
+                            return GestureDetector(
+                              onTap: () => _pageController.animateToPage(
+                                index,
+                                duration: const Duration(milliseconds: 250),
+                                curve: Curves.easeInOut,
+                              ),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 3.5,
+                                ),
+                                width: isActive ? 22 : 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: isActive
+                                      ? const Color(0xFF888795)
+                                      : AppColors.dotInactive,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                              ),
+                            );
+                          }),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                if (active != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    '${active.outputFilename} · ${active.width}x${active.height} · '
-                    '${active.mediaType.toUpperCase()}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textMedium,
-                    ),
-                  ),
-                ],
-                if (widget.session.address.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    '📍 ${widget.session.address}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: AppColors.textMedium,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 Center(
                   child: Material(
                     color: AppColors.white,
@@ -458,21 +558,21 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            const Icon(
+                              Icons.download_rounded,
+                              size: 18,
+                              color: AppColors.textMedium,
+                            ),
+                            const SizedBox(width: 9),
                             Text(
                               _isBusy && _downloadProgress != null
                                   ? 'Saving ${(100 * _downloadProgress!).round()}%'
-                                  : 'Download This Asset',
+                                  : 'Download This Slide',
                               style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.primaryDark,
+                                color: AppColors.textDark,
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Image.asset(
-                              'assets/images/downloads.png',
-                              width: 20,
-                              height: 20,
                             ),
                           ],
                         ),
@@ -480,47 +580,114 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-                if (widget.assets.length > 1) ...[
-                  const SizedBox(height: 25),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(widget.assets.length, (index) {
-                      final isActive = index == _currentAsset;
-                      return GestureDetector(
-                        onTap: () => _pageController.animateToPage(
-                          index,
-                          duration: const Duration(milliseconds: 250),
-                          curve: Curves.easeInOut,
-                        ),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          margin: const EdgeInsets.symmetric(horizontal: 3.5),
-                          width: isActive ? 20 : 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: isActive
-                                ? AppColors.primary
-                                : AppColors.dotInactive,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-                const SizedBox(height: 24),
-                _StoriesSection(
-                  stories: widget.stories,
-                  isLoading: widget.isLoadingStories,
-                  errorMessage: widget.storiesErrorMessage,
-                  selectedOption: widget.storyOptionFilter,
-                  onFilter: widget.onFilterStories,
-                ),
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _NotificationButton extends StatelessWidget {
+  final bool hasNotification;
+  final VoidCallback onPressed;
+
+  const _NotificationButton({
+    required this.hasNotification,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Notifications',
+      onPressed: onPressed,
+      icon: SizedBox(
+        width: 28,
+        height: 28,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            const Align(
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.notifications_none_rounded,
+                size: 25,
+                color: AppColors.textDark,
+              ),
+            ),
+            if (hasNotification)
+              Positioned(
+                top: 1,
+                right: 1,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFE44855),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DownloadAllButton extends StatelessWidget {
+  final String label;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  const _DownloadAllButton({
+    required this.label,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: enabled
+              ? const [AppColors.primary, AppColors.primaryGradientEnd]
+              : const [AppColors.dotInactive, AppColors.dotInactive],
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(22),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.white,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                const Icon(
+                  Icons.download_rounded,
+                  size: 15,
+                  color: AppColors.white,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -729,257 +896,6 @@ class _AssetPreviewState extends State<_AssetPreview> {
       },
       errorBuilder: (_, _, _) =>
           const Center(child: Text('Unable to load image preview.')),
-    );
-  }
-}
-
-class _StoryCard extends StatelessWidget {
-  final StoryItem story;
-
-  const _StoryCard({super.key, required this.story});
-
-  @override
-  Widget build(BuildContext context) {
-    final mediaUrl = story.mediaUrl;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.borderSoft),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (mediaUrl.isNotEmpty)
-            ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(14),
-              ),
-              child: _StoryMedia(mediaUrl: mediaUrl),
-            ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  story.option,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primary,
-                  ),
-                ),
-                if (story.storyText.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(story.storyText),
-                ],
-                if (story.createdAt.isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  Text(
-                    story.createdAt,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: AppColors.textLight,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StoriesSection extends StatelessWidget {
-  static const _options = [
-    'All',
-    'Last 7 Days',
-    'Questions',
-    'BirthDay',
-    'Poll',
-  ];
-
-  final List<StoryItem> stories;
-  final bool isLoading;
-  final String? errorMessage;
-  final String selectedOption;
-  final Future<void> Function(String option) onFilter;
-
-  const _StoriesSection({
-    required this.stories,
-    required this.isLoading,
-    required this.errorMessage,
-    required this.selectedOption,
-    required this.onFilter,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Daily Stories',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textDark,
-          ),
-        ),
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: _options
-                .map(
-                  (option) => Padding(
-                    padding: const EdgeInsets.only(right: 7),
-                    child: ChoiceChip(
-                      label: Text(option),
-                      selected: option == selectedOption,
-                      onSelected: (_) => onFilter(option),
-                    ),
-                  ),
-                )
-                .toList(growable: false),
-          ),
-        ),
-        if (isLoading)
-          const Padding(
-            padding: EdgeInsets.all(18),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (stories.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Center(
-              child: Text(
-                errorMessage ?? 'No stories are available.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textMedium),
-              ),
-            ),
-          )
-        else ...[
-          if (errorMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                errorMessage!,
-                style: const TextStyle(color: AppColors.textMedium),
-              ),
-            ),
-          ...stories.map(
-            (story) => _StoryCard(key: ValueKey(story.id), story: story),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _StoryMedia extends StatelessWidget {
-  final String mediaUrl;
-
-  const _StoryMedia({required this.mediaUrl});
-
-  @override
-  Widget build(BuildContext context) {
-    final resolvedUrl = ApiConfig.resolveMediaUrl(mediaUrl);
-    final path = Uri.tryParse(resolvedUrl)?.path.toLowerCase() ?? '';
-    if (path.endsWith('.mp4') ||
-        path.endsWith('.mov') ||
-        path.endsWith('.webm')) {
-      return _StoryVideo(url: resolvedUrl);
-    }
-    return Image.network(
-      resolvedUrl,
-      height: 220,
-      fit: BoxFit.cover,
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
-        return const SizedBox(
-          height: 220,
-          child: Center(child: CircularProgressIndicator()),
-        );
-      },
-      errorBuilder: (_, _, _) => const SizedBox(
-        height: 100,
-        child: Center(child: Text('Unable to load story media.')),
-      ),
-    );
-  }
-}
-
-class _StoryVideo extends StatefulWidget {
-  final String url;
-
-  const _StoryVideo({required this.url});
-
-  @override
-  State<_StoryVideo> createState() => _StoryVideoState();
-}
-
-class _StoryVideoState extends State<_StoryVideo> {
-  late final VideoPlayerController _controller;
-  bool _failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
-    _controller
-        .initialize()
-        .then((_) {
-          if (mounted) setState(() {});
-        })
-        .catchError((Object _) {
-          _failed = true;
-          if (mounted) setState(() {});
-        });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_failed) {
-      return const SizedBox(
-        height: 100,
-        child: Center(child: Text('Unable to load story video.')),
-      );
-    }
-    if (!_controller.value.isInitialized) {
-      return const SizedBox(
-        height: 180,
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        AspectRatio(
-          aspectRatio: _controller.value.aspectRatio,
-          child: VideoPlayer(_controller),
-        ),
-        ValueListenableBuilder<VideoPlayerValue>(
-          valueListenable: _controller,
-          builder: (context, value, _) => IconButton.filled(
-            onPressed: () {
-              value.isPlaying ? _controller.pause() : _controller.play();
-            },
-            icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow),
-          ),
-        ),
-      ],
     );
   }
 }
