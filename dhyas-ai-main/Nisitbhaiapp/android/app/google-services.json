@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "442613306717",
+    "project_id": "dhyas-ai",
+    "storage_bucket": "dhyas-ai.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:442613306717:android:7320fa13404792b55644b4",
+        "android_client_info": {
+          "package_name": "com.bmac.dhyans.ai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCNRihhEGR9peuSHV7Oahe7599hl-w4rVU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
