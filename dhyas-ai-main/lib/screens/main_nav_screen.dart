@@ -72,9 +72,9 @@ class _MainNavScreenState extends State<MainNavScreen> {
       });
       return;
     }
-    final identifier = _session.customerId.isNotEmpty
-        ? _session.customerId
-        : _session.mobileNo;
+    final identifier = _session.mobileNo.isNotEmpty
+        ? _session.mobileNo
+        : _session.customerId;
     if (identifier.isEmpty) {
       setState(() {
         _isLoadingPosts = false;
@@ -140,7 +140,9 @@ class _MainNavScreenState extends State<MainNavScreen> {
         _assets = result.data!;
         _postsError = null;
       } else {
-        _assets = const [];
+        if (_mediaTypeFilter != null || _dateFilter != null) {
+          _assets = const [];
+        }
         _postsError = result.message;
       }
     });
@@ -168,6 +170,10 @@ class _MainNavScreenState extends State<MainNavScreen> {
   }
 
   Future<void> _refreshPosts() async {
+    if (!_session.isGuest && _session.customerId.isEmpty) {
+      await Future.wait([_loadDashboard(), _loadStories()]);
+      return;
+    }
     await Future.wait([_loadAssets(), _loadStories()]);
   }
 
