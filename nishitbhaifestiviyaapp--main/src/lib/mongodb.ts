@@ -1,7 +1,19 @@
+import dns from "node:dns";
 import type { Mongoose } from "mongoose";
 import { loadServerPackage } from "@/lib/server-require";
 
 const mongooseModule = loadServerPackage<Mongoose>("mongoose");
+
+function ensureWorkingDnsForSrv(mongoUri: string): void {
+  if (!mongoUri.startsWith("mongodb+srv://")) return;
+  const servers = dns.getServers();
+  const onlyLoopback =
+    servers.length === 0 ||
+    servers.every((server) => server === "127.0.0.1" || server === "::1");
+  if (onlyLoopback) {
+    dns.setServers(["8.8.8.8", "1.1.1.1"]);
+  }
+}
 
 interface MongooseCache {
   conn: Mongoose | null;
@@ -36,6 +48,7 @@ export async function connectToDatabase(): Promise<Mongoose> {
   }
 
   if (!cached.promise) {
+    ensureWorkingDnsForSrv(mongoUri);
     cached.promise = mongooseModule
       .connect(mongoUri, {
         bufferCommands: false,
