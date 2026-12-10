@@ -829,15 +829,26 @@ class _AssetPreviewState extends State<_AssetPreview> {
         ? widget.asset.previewUrl
         : widget.asset.assetUrl;
     if (mediaUrl.isEmpty) return;
-    final controller = VideoPlayerController.networkUrl(
-      Uri.parse(ApiConfig.resolveMediaUrl(mediaUrl)),
-    );
-    _controller = controller;
+    VideoPlayerController? controller;
     try {
-      await controller.initialize();
+      final uri = Uri.tryParse(ApiConfig.resolveMediaUrl(mediaUrl));
+      if (uri == null ||
+          !uri.hasScheme ||
+          (uri.scheme != 'https' && uri.scheme != 'http') ||
+          uri.host.isEmpty) {
+        throw const FormatException('The reel URL is invalid.');
+      }
+
+      controller = VideoPlayerController.networkUrl(uri);
+      _controller = controller;
+      await controller.initialize().timeout(const Duration(seconds: 30));
       await controller.setLooping(true);
       if (mounted) setState(() {});
     } catch (error) {
+      if (controller != null) {
+        if (identical(_controller, controller)) _controller = null;
+        await controller.dispose();
+      }
       _videoError = error;
       if (mounted) setState(() {});
     }
@@ -860,7 +871,16 @@ class _AssetPreviewState extends State<_AssetPreview> {
     if (widget.asset.mediaType == 'reel') {
       final controller = _controller;
       if (_videoError != null) {
-        return const Center(child: Text('Unable to load reel preview.'));
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'Unable to load reel preview.\n$_videoError',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textMedium),
+            ),
+          ),
+        );
       }
       if (controller == null || !controller.value.isInitialized) {
         return const Center(child: CircularProgressIndicator());
