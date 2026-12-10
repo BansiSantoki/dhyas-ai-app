@@ -6,7 +6,7 @@ class ApiConfig {
 
   // Production Backend URL
   static const String productionBaseUrl =
-      'https://nishitbhaifestiviyaapp.vercel.app';
+      'https://backend.nishitkansagara.com';
 
   static const String _baseUrlOverride = String.fromEnvironment(
     'API_BASE_URL',

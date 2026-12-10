@@ -9,7 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 const String productionUrl =
-    'https://nishitbhaifestiviyaapp.vercel.app';
+    'https://backend.nishitkansagara.com';
 
 void main() {
   setUp(() {
@@ -32,7 +32,7 @@ void main() {
       final service = ApiService(
         client: MockClient((request) async {
           expect(request.method, 'GET');
-          expect(request.url.host, 'nishitbhaifestiviyaapp.vercel.app');
+          expect(request.url.host, 'backend.nishitkansagara.com');
           expect(request.url.path, '/api/mobile/customer');
           expect(
             request.url.queryParameters['identifier'],
@@ -116,7 +116,7 @@ void main() {
   test('assets and stories use backend filters', () async {
     final service = ApiService(
       client: MockClient((request) async {
-        expect(request.url.host, 'nishitbhaifestiviyaapp.vercel.app');
+        expect(request.url.host, 'backend.nishitkansagara.com');
 
         if (request.url.path == '/api/clients/client-123/assets') {
           expect(request.url.queryParameters, {

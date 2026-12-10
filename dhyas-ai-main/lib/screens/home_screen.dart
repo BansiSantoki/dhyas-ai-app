@@ -120,45 +120,57 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _downloadAllAssets() async {
-    if (widget.assets.isEmpty) {
+    final assets = List<CustomerAsset>.of(widget.assets);
+    if (assets.isEmpty) {
       _showSnack('No assets are available to download.');
-      return;
-    }
-    if (_dateFilter != null) {
-      _showSnack(
-        'The backend ZIP download does not support date filters. Download assets individually.',
-      );
       return;
     }
     setState(() {
       _isBusy = true;
-      _downloadProgress = null;
+      _downloadProgress = 0;
     });
-    final result = await widget.apiService.downloadAllAssets(
-      clientId: widget.session.customerId,
-      separateId: widget.session.separateId,
-      mediaType: _mediaTypeFilter,
-      onProgress: (received, total) {
-        if (mounted && total > 0) {
-          setState(() => _downloadProgress = received / total);
-        }
-      },
-    );
+
+    var downloadedCount = 0;
+    final failedAssets = <String>[];
+    for (var index = 0; index < assets.length; index++) {
+      final asset = assets[index];
+      final result = await widget.apiService.downloadAsset(
+        clientId: widget.session.customerId,
+        asset: asset,
+        onProgress: (received, total) {
+          if (mounted && total > 0) {
+            setState(
+              () => _downloadProgress =
+                  (index + received / total) / assets.length,
+            );
+          }
+        },
+      );
+      if (!mounted) return;
+      if (result.success && result.data != null) {
+        downloadedCount++;
+      } else {
+        failedAssets.add('${asset.outputFilename}: ${result.message}');
+      }
+      setState(() => _downloadProgress = (index + 1) / assets.length);
+    }
+
     if (!mounted) return;
     setState(() {
       _isBusy = false;
       _downloadProgress = null;
     });
-    if (!result.success || result.data == null) {
-      _showSnack(result.message);
+    if (failedAssets.isEmpty) {
+      _showSnack('Downloaded $downloadedCount images separately.');
       return;
     }
+    final failureDetails = failedAssets.take(2).join('; ');
+    final moreFailures = failedAssets.length > 2
+        ? '; and ${failedAssets.length - 2} more'
+        : '';
     _showSnack(
-      result.message,
-      action: SnackBarAction(
-        label: 'Open',
-        onPressed: () => OpenFilex.open(result.data!.path),
-      ),
+      'Downloaded $downloadedCount of ${assets.length} images. '
+      'Failed: $failureDetails$moreFailures.',
     );
   }
 
@@ -205,17 +217,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _showSnack(download.message);
       return;
     }
-    final text = [
-      if (widget.session.companyName.isNotEmpty) widget.session.companyName,
-      asset.outputFilename,
-      asset.batchDate,
-      if (widget.session.contact.isNotEmpty)
-        'Contact: ${widget.session.contact}',
-      if (widget.session.website.isNotEmpty) widget.session.website,
-    ].where((value) => value.isNotEmpty).join('\n');
     try {
       await SharePlus.instance.share(
-        ShareParams(text: text, files: [XFile(download.data!.path)]),
+        ShareParams(files: [XFile(download.data!.path)]),
       );
     } on PlatformException catch (error) {
       if (mounted) _showSnack(error.message ?? 'Unable to share this slide.');
