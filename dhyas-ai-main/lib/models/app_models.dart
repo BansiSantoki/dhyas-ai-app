@@ -321,6 +321,8 @@ class CustomerProfile {
   final String companyName;
   final String businessName;
   final String personName;
+  final String gstin;
+  final String pan;
   final String whatsappNo;
   final String contact;
   final String email;
@@ -341,6 +343,8 @@ class CustomerProfile {
     required this.companyName,
     required this.businessName,
     required this.personName,
+    required this.gstin,
+    required this.pan,
     required this.whatsappNo,
     required this.contact,
     required this.email,
@@ -363,6 +367,8 @@ class CustomerProfile {
       companyName: _stringValue(json['companyName']),
       businessName: _stringValue(json['businessName']),
       personName: _stringValue(json['personName']),
+      gstin: _stringValue(json['gstin'] ?? json['gst']),
+      pan: _stringValue(json['pan']),
       whatsappNo: _stringValue(json['whatsappNo']),
       contact: _stringValue(json['contact'] ?? json['contactNo']),
       email: _stringValue(json['email']),
@@ -390,6 +396,8 @@ class CustomerProfile {
       companyName: companyName,
       businessName: businessName,
       category: category,
+      gstin: gstin,
+      pan: pan,
       whatsappNumber: whatsappNo,
       contact: contact.isNotEmpty ? contact : whatsappNo,
       email: email,

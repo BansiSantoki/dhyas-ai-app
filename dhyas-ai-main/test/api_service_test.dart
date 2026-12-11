@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:convert';
 
@@ -8,8 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-const String productionUrl =
-    'https://backend.nishitkansagara.com';
+const String productionUrl = 'https://backend.nishitkansagara.com';
 
 void main() {
   setUp(() {
@@ -34,10 +32,7 @@ void main() {
           expect(request.method, 'GET');
           expect(request.url.host, 'backend.nishitkansagara.com');
           expect(request.url.path, '/api/mobile/customer');
-          expect(
-            request.url.queryParameters['identifier'],
-            '+91 98250 11420',
-          );
+          expect(request.url.queryParameters['identifier'], '+91 98250 11420');
 
           return http.Response(
             jsonEncode({
@@ -141,9 +136,7 @@ void main() {
         }
 
         if (request.url.path == '/api/stories') {
-          expect(request.url.queryParameters, {
-            'option': 'Questions',
-          });
+          expect(request.url.queryParameters, {'option': 'Questions'});
 
           return http.Response(
             jsonEncode({
@@ -170,9 +163,7 @@ void main() {
       date: '2026-12-08',
     );
 
-    final stories = await service.fetchStories(
-      option: 'Questions',
-    );
+    final stories = await service.fetchStories(option: 'Questions');
 
     expect(assets.success, isTrue);
     expect(assets.data!.single.mediaType, 'reel');
@@ -218,9 +209,7 @@ void main() {
 
   test('empty HTTP 200 response does not crash the application', () async {
     final service = ApiService(
-      client: MockClient(
-        (_) async => http.Response('', 200),
-      ),
+      client: MockClient((_) async => http.Response('', 200)),
     );
 
     final result = await service.fetchCustomerDashboard(
@@ -243,5 +232,42 @@ void main() {
       ApiConfig.resolveMediaUrl('https://cdn.example.com/post.png'),
       'https://cdn.example.com/post.png',
     );
+  });
+
+  test('media URLs preserve encoding and signed query parameters', () {
+    expect(
+      ApiConfig.resolveMediaUrl(
+        '/api/storage/assets/reel file.mp4?signature=a%2Fb',
+      ),
+      '$productionUrl/api/storage/assets/reel%20file.mp4?signature=a%2Fb',
+    );
+    expect(
+      ApiConfig.resolveMediaUrl(
+        'https://cdn.example.com/reel%20file.mp4?signature=a%2Fb',
+      ),
+      'https://cdn.example.com/reel%20file.mp4?signature=a%2Fb',
+    );
+  });
+
+  test('local storage URLs resolve through the configured backend', () {
+    expect(
+      ApiConfig.resolveMediaUrl(
+        'http://localhost:3000/api/storage/assets/reel.mp4?signature=abc',
+      ),
+      '$productionUrl/api/storage/assets/reel.mp4?signature=abc',
+    );
+    expect(
+      ApiConfig.resolveMediaUrl('//127.0.0.1/api/storage/assets/reel.mp4'),
+      '$productionUrl/api/storage/assets/reel.mp4',
+    );
+    expect(
+      () => ApiConfig.resolveMediaUrl('http://localhost:3000/reel.mp4'),
+      throwsFormatException,
+    );
+    expect(
+      () => ApiConfig.resolveMediaUrl('http://cdn.example.com/reel.mp4'),
+      throwsFormatException,
+    );
+    expect(() => ApiConfig.resolveMediaUrl('   '), throwsFormatException);
   });
 }

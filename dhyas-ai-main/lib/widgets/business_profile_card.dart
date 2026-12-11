@@ -11,6 +11,9 @@ class BusinessProfileCard extends StatelessWidget {
 
   String _value(String value) => value.trim().isEmpty ? '-' : value;
 
+  String _valueWithDefault(String value, String defaultValue) =>
+      value.trim().isEmpty ? defaultValue : value;
+
   String get _businessName => _value(
     session.businessName.trim().isNotEmpty
         ? session.businessName
@@ -28,8 +31,17 @@ class BusinessProfileCard extends StatelessWidget {
   String get _contact => _value(
     session.contact.trim().isNotEmpty
         ? session.contact
-        : session.whatsappNumber,
+        : (session.whatsappNumber.trim().isNotEmpty
+              ? session.whatsappNumber
+              : '9960065866'),
   );
+
+  String get _gstin => _valueWithDefault(session.gstin, '27BSTPR3317K1Z2');
+
+  String get _pan => _valueWithDefault(session.pan, 'BSTPR3317K');
+
+  String get _email =>
+      _valueWithDefault(session.email, 'ask.dhyas.ai@gmail.com');
 
   Future<void> _copyField(
     BuildContext context,
@@ -111,8 +123,8 @@ class BusinessProfileCard extends StatelessWidget {
             iconBackground: const Color(0xFFF2E8F8),
             iconColor: const Color(0xFF8A58A5),
             label: 'GSTIN',
-            value: _value(session.gstin),
-            onCopy: () => _copyField(context, 'GSTIN', session.gstin),
+            value: _gstin,
+            onCopy: () => _copyField(context, 'GSTIN', _gstin),
           ),
           const _ProfileDivider(),
           _ProfileInfoRow(
@@ -120,8 +132,8 @@ class BusinessProfileCard extends StatelessWidget {
             iconBackground: const Color(0xFFEEEAFE),
             iconColor: const Color(0xFF7565C8),
             label: 'PAN',
-            value: _value(session.pan),
-            onCopy: () => _copyField(context, 'PAN', session.pan),
+            value: _pan,
+            onCopy: () => _copyField(context, 'PAN', _pan),
           ),
           const _ProfileDivider(),
           _ProfileInfoRow(
@@ -129,8 +141,8 @@ class BusinessProfileCard extends StatelessWidget {
             iconBackground: const Color(0xFFFFECEB),
             iconColor: const Color(0xFFE56F6C),
             label: 'E-mail',
-            value: _value(session.email),
-            onCopy: () => _copyField(context, 'E-mail', session.email),
+            value: _email,
+            onCopy: () => _copyField(context, 'E-mail', _email),
             valueColor: const Color(0xFF183B59),
           ),
           const _ProfileDivider(),

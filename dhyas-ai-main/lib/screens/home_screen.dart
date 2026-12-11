@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:video_player/video_player.dart';
 
-import '../config/api_config.dart';
 import '../config/app_colors.dart';
 import '../models/app_models.dart';
 import '../services/api_service.dart';
 import '../widgets/app_header.dart';
+import '../widgets/media_loader.dart';
 
 class HomeScreen extends StatefulWidget {
   final AppSessionData session;
@@ -499,9 +498,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                         },
                                         itemBuilder: (context, index) {
                                           final asset = widget.assets[index];
-                                          return _AssetPreview(
+                                          return MediaLoader(
                                             key: ValueKey(asset.id),
                                             asset: asset,
+                                            isActive: index == _currentAsset,
                                           );
                                         },
                                       )),
@@ -801,125 +801,6 @@ class _EmptyPostsView extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _AssetPreview extends StatefulWidget {
-  final CustomerAsset asset;
-
-  const _AssetPreview({super.key, required this.asset});
-
-  @override
-  State<_AssetPreview> createState() => _AssetPreviewState();
-}
-
-class _AssetPreviewState extends State<_AssetPreview> {
-  VideoPlayerController? _controller;
-  Object? _videoError;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.asset.mediaType == 'reel') _initializeVideo();
-  }
-
-  Future<void> _initializeVideo() async {
-    final mediaUrl = widget.asset.previewUrl.isNotEmpty
-        ? widget.asset.previewUrl
-        : widget.asset.assetUrl;
-    if (mediaUrl.isEmpty) return;
-    VideoPlayerController? controller;
-    try {
-      final uri = Uri.tryParse(ApiConfig.resolveMediaUrl(mediaUrl));
-      if (uri == null ||
-          !uri.hasScheme ||
-          (uri.scheme != 'https' && uri.scheme != 'http') ||
-          uri.host.isEmpty) {
-        throw const FormatException('The reel URL is invalid.');
-      }
-
-      controller = VideoPlayerController.networkUrl(uri);
-      _controller = controller;
-      await controller.initialize().timeout(const Duration(seconds: 30));
-      await controller.setLooping(true);
-      if (mounted) setState(() {});
-    } catch (error) {
-      if (controller != null) {
-        if (identical(_controller, controller)) _controller = null;
-        await controller.dispose();
-      }
-      _videoError = error;
-      if (mounted) setState(() {});
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mediaUrl = widget.asset.previewUrl.isNotEmpty
-        ? widget.asset.previewUrl
-        : widget.asset.assetUrl;
-    if (mediaUrl.isEmpty) {
-      return const Center(child: Text('Media preview is unavailable.'));
-    }
-    if (widget.asset.mediaType == 'reel') {
-      final controller = _controller;
-      if (_videoError != null) {
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              'Unable to load reel preview.\n$_videoError',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textMedium),
-            ),
-          ),
-        );
-      }
-      if (controller == null || !controller.value.isInitialized) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      return Stack(
-        alignment: Alignment.center,
-        children: [
-          Center(
-            child: AspectRatio(
-              aspectRatio: controller.value.aspectRatio,
-              child: VideoPlayer(controller),
-            ),
-          ),
-          ValueListenableBuilder<VideoPlayerValue>(
-            valueListenable: controller,
-            builder: (context, value, _) => IconButton.filled(
-              onPressed: () {
-                value.isPlaying ? controller.pause() : controller.play();
-              },
-              icon: Icon(
-                value.isPlaying ? Icons.pause : Icons.play_arrow,
-                size: 34,
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Image.network(
-      ApiConfig.resolveMediaUrl(mediaUrl),
-      width: double.infinity,
-      fit: BoxFit.contain,
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
-        return const Center(child: CircularProgressIndicator());
-      },
-      errorBuilder: (_, _, _) =>
-          const Center(child: Text('Unable to load image preview.')),
     );
   }
 }
